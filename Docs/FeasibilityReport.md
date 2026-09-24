@@ -35,3 +35,5 @@ Apple 明确说明 `PreventUserIdleSystemSleep` 不能阻止合盖等强制睡�
 ## 当前系统配置与恢复状态
 
 本项目未执行 `sudo` 或 `pmset` 写入。初查 `SleepDisabled 1`，之后在电池供电时变为 `0`。恢复工具保留前后两份快照；当前不存在本项目需要回滚的系统设置。合盖实验前必须接通外接电源、重新读取并保存当时基线。手动步骤见 [Recovery.md](Recovery.md)。
+
+2026-09-24 22:54 CST 再次核对：Battery Power，电量 88%，`SleepDisabled 0`，只检测到内建 M3 显示器。此时仍未满足合盖测试的电源条件。
