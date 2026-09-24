@@ -26,7 +26,7 @@ MacBook Air M3 (Mac15,12)，macOS 27.0 build 26A428，Apple Silicon arm64。检�
 
 ## 睡眠日志
 
-只读查看 `pmset -g log` 得知本次启动以来 Sleep/Wake 总数后来达到 102。22:10–22:18 电池供电时段包含 DarkWake、Sleep Service sleep 和 lid/user activity wake。这与本项目无关，不能作为合盖方案的成功或失败证据；它证明解析器可识别系统睡眠记录。合盖测试后需按具体时间窗与 heartbeat 时间戳对齐。
+只读查看 `pmset -g log` 得知本次启动以来 Sleep/Wake 总数后来达到 102。2026-09-24 22:10:17 `DarkWake`、22:10:19 `Sleep Service Back to Sleep`（Using BATT）、22:17:37 `Wake from Deep Idle`（lid/user activity，Using BATT）。这与本项目无关，不能作为合盖方案的成功或失败证据；它证明解析器可识别系统睡眠记录。包含原始进程/唤醒请求标识的本地临时日志已删除。合盖测试后需按具体时间窗与 heartbeat 时间戳对齐。
 
 ## 当前限制与待验证问题
 
