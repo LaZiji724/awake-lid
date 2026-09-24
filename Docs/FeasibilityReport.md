@@ -17,6 +17,7 @@ MacBook Air M3 (Mac15,12)，macOS 27.0 build 26A428，Apple Silicon arm64。检�
 | 普通 assertion 异常进程退出 | PASS（无遗留） | `awake-test 60` PID 24943 被 `SIGKILL` 终止后，`pmset -g assertions` 不再列出它；仅证明进程作用域 assertion 清除，不证明系统配置恢复 |
 | heartbeat 采样开盖短测 | PASS（采样链路） | 21 秒、11 次、最大间隔 3 秒、时钟差 0；无物理合盖，因此不属于合盖 Test A |
 | analyzer 模拟睡眠间断 | PASS（检出能力） | 注入 600 秒 wall/continuous、2 秒 absolute 差异后，分析器报告 600 秒 heartbeat 间隔及 598 秒时钟差，退出码 1 |
+| `pmset -g log` 分析器 | PASS（解析器验证） | 解析本机近期 22:10–22:18 电池供电日志，识别出 DarkWake、Sleep Service sleep 与 wake；这是系统历史活动，不是本项目的合盖测试 |
 | 恢复快照与无写入路径 | PASS（有限） | 原始 `SleepDisabled 1` 保存至独立日志，`0600` 权限；无系统写入时的 restore 保留原值。外部变为 `0` 后旧日志归档，新日志保存当前 `0`；真正写入/崩溃恢复尚未验证 |
 | 合盖 5 分钟 | NOT RUN | 需要用户物理操作 |
 | 合盖 30 分钟 | NOT RUN | Test A 未通过前不得执行 |
@@ -25,7 +26,7 @@ MacBook Air M3 (Mac15,12)，macOS 27.0 build 26A428，Apple Silicon arm64。检�
 
 ## 睡眠日志
 
-目前仅只读查看 `pmset -g log`，得知本次启动以来的历史 Sleep/Wake 数为 89。该计数与本项目无关，不作为本项目成功或失败的证据。合盖测试后需按具体时间窗截取并保存 sleep/wake 条目，与 heartbeat 时间戳对齐。
+只读查看 `pmset -g log` 得知本次启动以来 Sleep/Wake 总数后来达到 102。22:10–22:18 电池供电时段包含 DarkWake、Sleep Service sleep 和 lid/user activity wake。这与本项目无关，不能作为合盖方案的成功或失败证据；它证明解析器可识别系统睡眠记录。合盖测试后需按具体时间窗与 heartbeat 时间戳对齐。
 
 ## 当前限制与待验证问题
 
