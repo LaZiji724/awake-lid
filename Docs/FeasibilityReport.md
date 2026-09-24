@@ -1,0 +1,36 @@
+# Phase 0 可行性报告（进行中）
+
+## 设备与系统
+
+MacBook Air M3 (Mac15,12)，macOS 27.0 build 26A428，Apple Silicon arm64。检查时连接外部电源，仅内建显示器。详见 [Environment.md](Environment.md)。
+
+## 当前结论
+
+**合盖继续执行尚未验证，核心 Gate 未通过。** 本项目尚未修改系统电源设置，也未要求用户物理合盖。初始 `SleepDisabled` 是 `1`；约 22:22 外接电源断开后读到 `0`，原因未确定。不能把任何读回值当作合盖成功证据。
+
+## 已执行测试
+
+| 测试 | 结果 | 证据与限制 |
+| --- | --- | --- |
+| SwiftPM 编译 | PASS | 阶段 0 命令行工具构建成功；完整 Xcode 未安装 |
+| 普通 idle sleep assertion | PASS（创建/释放） | `awake-test 15` 创建 ID 38396；`pmset -g assertions` 运行中列出本进程和原因；结束后该 assertion 消失。该机还有其他程序持有 assertions，不能单凭整机未睡归因 |
+| 普通 assertion 异常进程退出 | PASS（无遗留） | `awake-test 60` PID 24943 被 `SIGKILL` 终止后，`pmset -g assertions` 不再列出它；仅证明进程作用域 assertion 清除，不证明系统配置恢复 |
+| heartbeat 采样开盖短测 | PASS（采样链路） | 21 秒、11 次、最大间隔 3 秒、时钟差 0；无物理合盖，因此不属于合盖 Test A |
+| analyzer 模拟睡眠间断 | PASS（检出能力） | 注入 600 秒 wall/continuous、2 秒 absolute 差异后，分析器报告 600 秒 heartbeat 间隔及 598 秒时钟差，退出码 1 |
+| 恢复快照与无写入路径 | PASS（有限） | 原始 `SleepDisabled 1` 保存至独立日志，`0600` 权限；无系统写入时的 restore 保留原值。外部变为 `0` 后旧日志归档，新日志保存当前 `0`；真正写入/崩溃恢复尚未验证 |
+| 合盖 5 分钟 | NOT RUN | 需要用户物理操作 |
+| 合盖 30 分钟 | NOT RUN | Test A 未通过前不得执行 |
+| 合盖 2 小时 | NOT RUN | Test B 未通过前不得执行 |
+| 本地 Codex 合盖任务 | NOT RUN | heartbeat 三阶段尚未通过 |
+
+## 睡眠日志
+
+目前仅只读查看 `pmset -g log`，得知本次启动以来的历史 Sleep/Wake 数为 89。该计数与本项目无关，不作为本项目成功或失败的证据。合盖测试后需按具体时间窗截取并保存 sleep/wake 条目，与 heartbeat 时间戳对齐。
+
+## 当前限制与待验证问题
+
+Apple 明确说明 `PreventUserIdleSystemSleep` 不能阻止合盖等强制睡眠。第三方 Sleepless 报告 `pmset disablesleep` 可在某些 Apple Silicon/macOS 版本实现合盖运行，但该设置未形成公开 Apple 契约，也未在本机 macOS 27 上实测。初始值已为 `1`，仍须真机验证本机实际行为；真正从 `0` 改为 `1` 再恢复到 `0` 的路径需要另行授权测试。
+
+## 当前系统配置与恢复状态
+
+本项目未执行 `sudo` 或 `pmset` 写入。初查 `SleepDisabled 1`，之后在电池供电时变为 `0`。恢复工具保留前后两份快照；当前不存在本项目需要回滚的系统设置。合盖实验前必须接通外接电源、重新读取并保存当时基线。手动步骤见 [Recovery.md](Recovery.md)。
