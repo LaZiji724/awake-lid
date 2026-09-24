@@ -8,6 +8,7 @@ struct Heartbeat: Decodable {
     let machAbsoluteNanoseconds: UInt64
     let machContinuousNanoseconds: UInt64
     let powerSource: String
+    let clamshellClosed: Bool?
 }
 
 func run() throws -> Int32 {
@@ -62,6 +63,16 @@ func run() throws -> Int32 {
     print(String(format: "Largest heartbeat gap: %.2fs", maxWallGap))
     print(String(format: "Largest continuous-minus-absolute clock gap: %.2fs", maxSleepClockDelta))
     print("Power source at start/end: \(first.powerSource)/\(last.powerSource)")
+    let closedSamples = beats.filter { $0.clamshellClosed == true }.count
+    let openSamples = beats.filter { $0.clamshellClosed == false }.count
+    let unknownSamples = beats.count - closedSamples - openSamples
+    print("Clamshell samples: closed=\(closedSamples), open=\(openSamples), unknown=\(unknownSamples)")
+    var previousLidState = first.clamshellClosed
+    for beat in beats.dropFirst() where beat.clamshellClosed != previousLidState {
+        let label = beat.clamshellClosed.map { $0 ? "closed" : "open" } ?? "unknown"
+        print("Clamshell state changed to \(label) at \(formatter.string(from: beat.wallTime))")
+        previousLidState = beat.clamshellClosed
+    }
     if anomalies.isEmpty {
         print("Heartbeat continuity: NO ANOMALY DETECTED")
     } else {

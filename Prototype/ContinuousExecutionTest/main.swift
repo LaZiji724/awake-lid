@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import IOKit
 import IOKit.ps
 
 struct Heartbeat: Codable {
@@ -10,6 +11,7 @@ struct Heartbeat: Codable {
     let machAbsoluteNanoseconds: UInt64
     let machContinuousNanoseconds: UInt64
     let powerSource: String
+    let clamshellClosed: Bool?
 }
 
 func nanoseconds(_ ticks: UInt64, timebase: mach_timebase_info_data_t) -> UInt64 {
@@ -26,6 +28,19 @@ func powerSource() -> String {
     if label == "AC Power" { return "AC" }
     if label == "Battery Power" { return "Battery" }
     return label
+}
+
+func clamshellClosed() -> Bool? {
+    let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
+    guard service != IO_OBJECT_NULL else { return nil }
+    defer { IOObjectRelease(service) }
+    guard let property = IORegistryEntryCreateCFProperty(
+        service,
+        "AppleClamshellState" as CFString,
+        kCFAllocatorDefault,
+        0
+    )?.takeRetainedValue() else { return nil }
+    return property as? Bool
 }
 
 func run() throws {
@@ -74,13 +89,15 @@ func run() throws {
             processElapsedSeconds: Double(nanoseconds(nowAbsolute - startedAbsolute, timebase: timebase)) / 1e9,
             machAbsoluteNanoseconds: nanoseconds(nowAbsolute, timebase: timebase),
             machContinuousNanoseconds: nanoseconds(nowContinuous, timebase: timebase),
-            powerSource: powerSource()
+            powerSource: powerSource(),
+            clamshellClosed: clamshellClosed()
         )
         var data = try encoder.encode(beat)
         data.append(0x0A)
         try handle.write(contentsOf: data)
         try handle.synchronize()
-        print("heartbeat \(sequence) \(beat.wallTime)")
+        let lidState = beat.clamshellClosed.map { $0 ? "closed" : "open" } ?? "unknown"
+        print("heartbeat \(sequence) \(beat.wallTime) AC=\(beat.powerSource) lid=\(lidState)")
         if let duration, Date().timeIntervalSince(startedWall) >= Double(duration) { break }
         Thread.sleep(forTimeInterval: TimeInterval(interval))
     }
