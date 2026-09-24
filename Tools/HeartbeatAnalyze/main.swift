@@ -67,12 +67,26 @@ func run() throws -> Int32 {
     let openSamples = beats.filter { $0.clamshellClosed == false }.count
     let unknownSamples = beats.count - closedSamples - openSamples
     print("Clamshell samples: closed=\(closedSamples), open=\(openSamples), unknown=\(unknownSamples)")
-    var previousLidState = first.clamshellClosed
-    for beat in beats.dropFirst() where beat.clamshellClosed != previousLidState {
-        let label = beat.clamshellClosed.map { $0 ? "closed" : "open" } ?? "unknown"
-        print("Clamshell state changed to \(label) at \(formatter.string(from: beat.wallTime))")
-        previousLidState = beat.clamshellClosed
+    var segmentState = first.clamshellClosed
+    var segmentStart = first.wallTime
+    var segmentLast = first.wallTime
+    var longestClosedSpan = 0.0
+    for beat in beats.dropFirst() {
+        if beat.clamshellClosed != segmentState {
+            if segmentState == true {
+                longestClosedSpan = max(longestClosedSpan, segmentLast.timeIntervalSince(segmentStart))
+            }
+            let label = beat.clamshellClosed.map { $0 ? "closed" : "open" } ?? "unknown"
+            print("Clamshell state changed to \(label) at \(formatter.string(from: beat.wallTime))")
+            segmentState = beat.clamshellClosed
+            segmentStart = beat.wallTime
+        }
+        segmentLast = beat.wallTime
     }
+    if segmentState == true {
+        longestClosedSpan = max(longestClosedSpan, segmentLast.timeIntervalSince(segmentStart))
+    }
+    print(String(format: "Longest observed continuous closed span: %.1fs", longestClosedSpan))
     if anomalies.isEmpty {
         print("Heartbeat continuity: NO ANOMALY DETECTED")
     } else {
