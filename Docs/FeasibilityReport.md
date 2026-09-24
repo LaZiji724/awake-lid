@@ -19,7 +19,8 @@ MacBook Air M3 (Mac15,12)，macOS 27.0 build 26A428，Apple Silicon arm64。检�
 | analyzer 模拟睡眠间断 | PASS（检出能力） | 注入 600 秒 wall/continuous、2 秒 absolute 差异后，分析器报告 600 秒 heartbeat 间隔及 598 秒时钟差，退出码 1 |
 | `pmset -g log` 分析器 | PASS（解析器验证） | 解析本机近期 22:10–22:18 电池供电日志，识别出 DarkWake、Sleep Service sleep 与 wake；这是系统历史活动，不是本项目的合盖测试 |
 | 恢复快照与无写入路径 | PASS（有限） | 原始 `SleepDisabled 1` 保存至独立日志，`0600` 权限；无系统写入时的 restore 保留原值。外部变为 `0` 后旧日志归档，新日志保存当前 `0`；真正写入/崩溃恢复尚未验证 |
-| 合盖 5 分钟 Test A | INCONCLUSIVE（待用户确认实际合盖） | 6 分钟记录窗口（2026-09-24 23:05:19–23:11:20 CST），PID 37750，181 条 heartbeat；全程记录 AC，最大间隔 3 秒，连续时钟与绝对时钟差 0 秒。`pmset -g log` 覆盖该窗口且没有 Sleep/DarkWake。日志不独立证明物理合盖，尚待用户确认实际合盖持续时间 |
+| 合盖 5 分钟 Test A（首次） | INCONCLUSIVE | 6 分钟记录窗口（2026-09-24 23:05:19–23:11:20 CST），PID 37750，181 条 heartbeat；全程记录 AC，最大间隔 3 秒，连续时钟与绝对时钟差 0 秒。该版本没有上盖传感器采样，无法证明当时物理合盖 |
+| 合盖 5 分钟 Test A（重测） | PASS | 2026-09-24 23:24:54–23:31:57 CST，PID 42382，421 秒、211 条 heartbeat；211/211 记录均为 AC 且 `AppleClamshellState=closed`，最大间隔 3 秒，continuous-minus-absolute 最大差 0 秒。`pmset` 日志覆盖至 23:32:26，窗口内 Sleep、DarkWake、Wake 均为 0。测试前后均为 AC、`SleepDisabled=1`，只检测到内建显示器。原始日志在 `/tmp`，未提交 |
 | 上盖状态采样冒烟测试 | PASS（传感器链路） | 2026-09-24 23:18:11–23:18:14 CST，AC；4/4 条 heartbeat 读取到 IOPM `AppleClamshellState=closed`，最大间隔 1 秒，未见连续性异常。这仅证明采样链路和当时的上盖状态，不证明 5 分钟持续执行 |
 | SwiftPM 自动化测试入口 | NOT CONFIGURED | `swift test` 成功构建后报告 `no tests found`；当前 `Tests/` 只有说明文件，没有测试 target |
 | 合盖 30 分钟 | NOT RUN | Test A 未通过前不得执行 |
@@ -44,4 +45,6 @@ Apple 明确说明 `PreventUserIdleSystemSleep` 不能阻止合盖等强制睡�
 
 2026-09-24 23:05–23:11 CST 执行 Test A 记录窗口。heartbeat 和 `pmset` 日志没有显示机器睡眠，但工具无法判断这段时间是否真的合盖；需结合用户的物理操作确认后，才能判定 Test A。临时原始日志不纳入 Git。
 
-2026-09-24 23:18 CST，电源仍为 AC，`SleepDisabled 1`，IOPM 当前报告上盖闭合。3 秒采样冒烟测试的 4 条记录均显示闭合。该状态快照无法追溯证明此前 Test A 的物理操作，因此 Test A 仍为 INCONCLUSIVE；为后续测试保留物理操作确认门槛。
+2026-09-24 23:18 CST，电源仍为 AC，`SleepDisabled 1`，IOPM 当前报告上盖闭合。3 秒采样冒烟测试的 4 条记录均显示闭合，但不足以证明 5 分钟测试。
+
+2026-09-24 23:24:54–23:31:57 CST 重测 Test A。211 条 heartbeat 全部采样到 AC 和上盖闭合，运行 421 秒；最大心跳间隔 3 秒，时钟差 0。睡眠日志完整覆盖测试窗口且没有 Sleep/DarkWake/Wake。测试结束时再次确认 AC、`SleepDisabled 1`、无外接显示器；IOPM 仍报告合盖。Test A 的本机合盖持续执行通过。开始 Test B 前仍需开盖，并重新核实通风桌面、AC 和内建屏幕条件。
