@@ -19,7 +19,7 @@ MacBook Air M3 (Mac15,12)，macOS 27.0 build 26A428，Apple Silicon arm64。检�
 | analyzer 模拟睡眠间断 | PASS（检出能力） | 注入 600 秒 wall/continuous、2 秒 absolute 差异后，分析器报告 600 秒 heartbeat 间隔及 598 秒时钟差，退出码 1 |
 | `pmset -g log` 分析器 | PASS（解析器验证） | 解析本机近期 22:10–22:18 电池供电日志，识别出 DarkWake、Sleep Service sleep 与 wake；这是系统历史活动，不是本项目的合盖测试 |
 | 恢复快照与无写入路径 | PASS（有限） | 原始 `SleepDisabled 1` 保存至独立日志，`0600` 权限；无系统写入时的 restore 保留原值。外部变为 `0` 后旧日志归档，新日志保存当前 `0`；真正写入/崩溃恢复尚未验证 |
-| 合盖 5 分钟 | NOT RUN | 需要用户物理操作 |
+| 合盖 5 分钟 Test A | INCONCLUSIVE（待用户确认实际合盖） | 6 分钟记录窗口（2026-09-24 23:05:19–23:11:20 CST），PID 37750，181 条 heartbeat；全程记录 AC，最大间隔 3 秒，连续时钟与绝对时钟差 0 秒。`pmset -g log` 覆盖该窗口且没有 Sleep/DarkWake。日志不独立证明物理合盖，尚待用户确认实际合盖持续时间 |
 | 合盖 30 分钟 | NOT RUN | Test A 未通过前不得执行 |
 | 合盖 2 小时 | NOT RUN | Test B 未通过前不得执行 |
 | 本地 Codex 合盖任务 | NOT RUN | heartbeat 三阶段尚未通过 |
@@ -39,3 +39,5 @@ Apple 明确说明 `PreventUserIdleSystemSleep` 不能阻止合盖等强制睡�
 2026-09-24 22:54 CST 再次核对：Battery Power，电量 88%，`SleepDisabled 0`，只检测到内建 M3 显示器。此时仍未满足合盖测试的电源条件。
 
 2026-09-24 23:00 CST 用户确认接入电源后复查：AC Power，电量 88% 充电中，`SleepDisabled 1`，仍只有内建 M3 显示器。恢复日志已归档先前电池基线并保存此时 AC 基线 `1`；项目未写入系统电源设置。合盖 Test A 尚未开始，等待用户确认物理测试开始。
+
+2026-09-24 23:05–23:11 CST 执行 Test A 记录窗口。heartbeat 和 `pmset` 日志没有显示机器睡眠，但工具无法判断这段时间是否真的合盖；需结合用户的物理操作确认后，才能判定 Test A。临时原始日志不纳入 Git。
