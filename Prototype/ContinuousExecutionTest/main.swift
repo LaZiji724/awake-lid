@@ -30,10 +30,20 @@ func powerSource() -> String {
 
 func run() throws {
     let arguments = CommandLine.arguments
-    guard arguments.count == 3,
+    guard arguments.count == 3 || arguments.count == 4,
           let interval = Int(arguments[2]), (1...5).contains(interval) else {
         throw NSError(domain: "ContinuousExecutionTest", code: 2,
-                      userInfo: [NSLocalizedDescriptionKey: "Usage: continuous-execution-test OUTPUT.jsonl INTERVAL_SECONDS(1...5)"])
+                      userInfo: [NSLocalizedDescriptionKey: "Usage: continuous-execution-test OUTPUT.jsonl INTERVAL_SECONDS(1...5) [DURATION_SECONDS(1...7200)]"])
+    }
+    let duration: Int?
+    if arguments.count == 4 {
+        guard let parsed = Int(arguments[3]), (1...7200).contains(parsed) else {
+            throw NSError(domain: "ContinuousExecutionTest", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "Duration must be an integer from 1 to 7200 seconds."])
+        }
+        duration = parsed
+    } else {
+        duration = nil
     }
     let outputURL = URL(fileURLWithPath: arguments[1]).standardizedFileURL
     let directory = outputURL.deletingLastPathComponent()
@@ -50,7 +60,9 @@ func run() throws {
     encoder.dateEncodingStrategy = .iso8601
     let startedAbsolute = mach_absolute_time()
     var sequence: UInt64 = 0
-    print("Writing heartbeats to \(outputURL.path); interval=\(interval)s; pid=\(getpid())")
+    let startedWall = Date()
+    let durationDescription = duration.map { "\($0)s" } ?? "until interrupted"
+    print("Writing heartbeats to \(outputURL.path); interval=\(interval)s; duration=\(durationDescription); pid=\(getpid())")
     while true {
         sequence += 1
         let nowAbsolute = mach_absolute_time()
@@ -69,8 +81,10 @@ func run() throws {
         try handle.write(contentsOf: data)
         try handle.synchronize()
         print("heartbeat \(sequence) \(beat.wallTime)")
+        if let duration, Date().timeIntervalSince(startedWall) >= Double(duration) { break }
         Thread.sleep(forTimeInterval: TimeInterval(interval))
     }
+    print("Finished after \(Int(Date().timeIntervalSince(startedWall))) wall-clock seconds.")
 }
 
 do {

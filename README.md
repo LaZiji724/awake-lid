@@ -22,4 +22,4 @@ swift run awake-recovery status
 
 独立恢复工具位于 `Tools/AwakeRecovery`，构建后可运行 `.build/debug/awake-recovery`。使用方法、紧急手动恢复步骤见 [Docs/Recovery.md](Docs/Recovery.md)。如未来实验需要写入 `pmset disablesleep`，会在取得明确授权后执行。
 
-持续执行测试使用 `.build/debug/continuous-execution-test OUTPUT.jsonl 2`，之后用 `.build/debug/heartbeat-analyze OUTPUT.jsonl` 分析；保存 `pmset -g log` 输出后，用 `.build/debug/sleep-log-analyze PMSET_LOG START_ISO8601 END_ISO8601` 检查对应时段的睡眠事件。日志包含本机进程与时间信息，已通过 `.gitignore` 排除。合盖实验只在明确通知你开始后进行。
+持续执行测试使用 `.build/debug/continuous-execution-test OUTPUT.jsonl 2 [DURATION_SECONDS]`，之后用 `.build/debug/heartbeat-analyze OUTPUT.jsonl` 分析；省略时长会一直运行，传入时长则自动结束。保存 `pmset -g log` 输出后，用 `.build/debug/sleep-log-analyze PMSET_LOG START_ISO8601 END_ISO8601` 检查对应时段的睡眠事件。日志包含本机进程与时间信息，已通过 `.gitignore` 排除。合盖实验只在明确通知你开始后进行。
