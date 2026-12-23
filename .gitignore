@@ -7,3 +7,5 @@ DerivedData/
 *.csv
 Research/LocalEvidence/
 Prototype/LocalEvidence/
+dist/
+.DS_Store

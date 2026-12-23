@@ -1,6 +1,6 @@
 # 阶段 0 真机测试流程
 
-本流程只用于验证 M3 MacBook Air 在无外接显示器、连接 AC 时合盖后的本地执行情况。阶段 0 通过前不开发完整菜单栏 App。
+本流程只用于验证 M3 MacBook Air 在无外接显示器、连接 AC 时合盖后的本地执行情况。菜单栏 App 已建立，但必须通过本流程的真机门槛后，才能标记为完整验收。
 
 ## 开始前
 
@@ -43,6 +43,15 @@ pmset -g log > /tmp/chatgptawake-testA-pmset.log
 ## Test B 与 Test C
 
 Test A PASS 后才可依次进行 30 分钟 Test B 和 2 小时 Test C。两项都使用相同采样工具与判定条件，实际闭合期间分别至少 30 分钟和 2 小时，并保存每轮的开始/结束时间、heartbeat 分析、睡眠日志分析及电源/显示器/设置快照。前一阶段失败或证据不完整时，不开始后一阶段。
+
+推荐使用编排脚本，避免遗漏证据：
+
+```bash
+Tools/run_clamshell_test.sh testB-30m 1800
+Tools/run_clamshell_test.sh testC-2h 7200
+```
+
+脚本会在 `$TMPDIR` 创建证据目录；启动记录后按提示合盖，计时结束后打开上盖。脚本只自动判定 heartbeat 和系统睡眠日志，物理合盖时间仍需由现场操作者确认。
 
 ## 系统设置恢复验证
 

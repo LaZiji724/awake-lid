@@ -1,10 +1,10 @@
 # 阶段 0 恢复办法
 
-`awake-recovery` 是独立命令行程序，不依赖未来的 GUI App。恢复日志位于 `~/.local/share/ChatGPTAwake/recovery.json`，目录为 `0700`，文件为 `0600`。工具执行任何系统写入前先原子保存意图；崩溃后再次执行 `restore` 可以根据日志和当前实测值恢复。它只管理 `SleepDisabled`，不修改其他 `pmset` 项。
+`awake-recovery` 是独立命令行程序，不依赖菜单栏 App。恢复日志位于 `~/.local/share/ChatGPTAwake/recovery.json`，目录为 `0700`，文件为 `0600`。工具执行任何系统写入前先原子保存意图；崩溃后再次执行 `restore` 可以根据日志和当前实测值恢复。它只管理 `SleepDisabled`，不修改其他 `pmset` 项。
 
 ## 当前基线
 
-2026-09-24 初次接电检查显示 `SleepDisabled 1`；电池供电时读到 `0`；用户重新接电后又读到 `1`。本项目没有执行任何 `pmset` 写入，切换原因尚未确定。工具已保留各次日志，当前 `recovery.json` 保存 AC 实验基线 `1`。每次正式实验仍须重读当前值，不能沿用旧值。
+2026-09-24 的历史检测曾读到 `SleepDisabled=1`。2026-09-27 用户明确固定空闲基线为 `0`。此后恢复日志的 `originalSleepDisabled` 必须保持为 `0`，保存或刷新操作遇到当前值 `1` 会拒绝执行，不能把运行期值覆盖成基线。Agent 活动且自动保护条件满足时，运行期可以暂时变成 `1`；保护请求结束后恢复工具必须读回验证 `0`。
 
 ## 正常使用
 
@@ -17,7 +17,7 @@ swift build
 .build/debug/awake-recovery refresh
 ```
 
-`snapshot` 只读取并保存当前值，已存在未完成日志时会拒绝覆盖。`refresh` 用于外部状态发生变化且本工具没有未恢复的改动时：它先归档旧日志，再保存新基线。将来经授权进行需管理员权限的实验时，先执行 `sudo -v` 取得一次授权，再运行：
+`snapshot` 和 `refresh` 只接受固定值 `0`，若当前值为 `1` 会拒绝保存；已存在未完成日志时也会拒绝覆盖。`refresh` 只在当前值为 `0` 且没有未恢复改动时归档旧日志并重建 `0` 基线。将来经授权进行需管理员权限的实验时，先执行 `sudo -v` 取得一次授权，再运行：
 
 ```bash
 .build/debug/awake-recovery enable --confirmed-system-change
@@ -25,7 +25,13 @@ swift build
 .build/debug/awake-recovery status
 ```
 
-工具内部只以固定参数调用 `/usr/bin/sudo -n /usr/bin/pmset -a disablesleep 1` 或保存的原值；没有任意 shell 命令接口。若 sudo 授权过期，会失败并保留恢复日志，不会假装成功。`restore` 会读回验证，只有确认回到原值才标记完成。原值已是 `1` 时，`enable` 不执行系统写入，`restore` 也不会擅自更改该值。
+命令行只以固定参数调用 `/usr/bin/sudo -n /usr/bin/pmset -a disablesleep 1` 或恢复到固定基线 `0`；没有任意命令接口。Dashboard 手动操作在确认后可使用 `--interactive-auth`，由 macOS 显示管理员授权对话框；自动保护始终使用非交互模式，不会反复弹窗。授权失效时状态中会提示并保留恢复日志。自动启用失败且读回仍等于 `0` 时，日志会退回可重试状态。`restore` 会读回验证；即使日志此前标记为 `restored`，也会检查实时值，若当前为 `1` 且基线为 `0`，会重新写回并验证 `0`。基线固定为 `0`，不会把 `1` 当作基线。
+
+持续无人值守需要有效的非交互式授权。`Tools/install_pmset_authorization.sh` 会为当前用户安装单独的 sudoers 规则，只开放 `pmset -a disablesleep 0` 和 `pmset -a disablesleep 1` 两个固定命令；安装前可审阅脚本，撤销时运行 `Tools/uninstall_pmset_authorization.sh`。当前机器已安装此规则。
+
+若系统值偏离固定基线，可在接入外接电源后运行 `.build/debug/awake-recovery set-baseline-zero --confirmed-system-change --interactive-auth`。该操作会先检查并保留旧日志，写入并读回验证 `0`，再保存固定 `0` 基线；若存在本工具尚未恢复的改动则拒绝覆盖。
+
+外接电源断开时，若恢复日志表明本应用修改过系统设置，Dashboard 会在配置的缓冲期后尝试恢复。手动和自动开启都适用；恢复失败会每 30 秒重试，电池供电时重启应用会立即续试。重试仍依赖有效的非交互式管理员授权；失败记录会保留，用户可在 Dashboard 手动恢复。
 `enable` 在电池供电或电源状态无法确认时直接拒绝；`restore` 不受该限制。
 
 ## GUI 消失或工具损坏时的手动恢复

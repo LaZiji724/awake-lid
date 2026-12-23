@@ -21,6 +21,8 @@
 
 `pmset -g log` 在该次启动以来记录 89 次 Sleep/Wake；这只是历史计数，不代表本项目测试结果。真机合盖测试要截取具体时间段的日志并与 heartbeat 对照。
 
+当前交付包为本机 ad-hoc 签名开发版；正式分发仍需 Developer ID 签名和 notarization。登录启动通过用户级 LaunchAgent 显式安装，不需要 sudo。
+
 ## 后续环境变化
 
 约 22:22 复测时，机器处于 Battery Power（97% 放电），`pmset -g` 显示 `SleepDisabled 0`。本项目未执行系统设置写入，变化原因尚未确认。初始 `1` 的快照已归档，当前 `0` 保存为新的基线；接通电源准备合盖测试时还要再次读取。

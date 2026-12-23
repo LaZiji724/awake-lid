@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import IOKit.ps
+import ProtectionCore
 
 // Keep newly created journal files private even before their final chmod.
 _ = umask(0o077)
@@ -17,20 +18,22 @@ private enum RecoveryError: Error, CustomStringConvertible {
     case stateChanged(expected: Int, actual: Int)
     case verificationFailed(expected: Int, actual: Int)
     case acPowerRequired
+    case fixedBaselineRequired(actual: Int)
 
     var description: String {
         switch self {
-        case .usage: "Usage: awake-recovery status | snapshot | refresh | enable --confirmed-system-change | restore --confirmed-system-change"
+        case .usage: "Usage: awake-recovery status | snapshot | refresh | set-baseline-zero --confirmed-system-change [--interactive-auth] | enable --confirmed-system-change [--automatic | --interactive-auth] | restore --confirmed-system-change [--interactive-auth]"
         case .commandFailed(let message): "Command failed: \(message)"
         case .commandTimedOut(let command): "Command timed out: \(command)"
         case .unreadablePowerState: "Could not read an explicit SleepDisabled value from pmset -g; refusing to assume a default."
         case .invalidJournal: "Recovery journal is invalid or uses an unsupported schema."
-        case .journalAlreadyExists: "An active journal already exists. Inspect/restore it before a new snapshot."
+        case .journalAlreadyExists: "An active recovery journal already exists. Use refresh when changedByThisTool is false; restore a tool-owned change before capturing a new baseline."
         case .journalOwnedChange: "This tool may own an active system change; restore it before refreshing the baseline."
         case .noJournal: "No recovery journal exists."
         case .stateChanged(let expected, let actual): "SleepDisabled changed externally: expected \(expected), found \(actual). Refusing to overwrite."
         case .verificationFailed(let expected, let actual): "Verification failed: expected SleepDisabled \(expected), found \(actual). Recovery journal remains active."
         case .acPowerRequired: "External power is required before enabling clamshell protection."
+        case .fixedBaselineRequired(let actual): "The baseline is fixed at SleepDisabled=0. Current value is \(actual); restore it to 0 before capturing or refreshing the baseline."
         }
     }
 }
@@ -49,6 +52,7 @@ private struct Journal: Codable {
     let originalSleepDisabled: Int
     var phase: Phase
     var changedByThisTool: Bool
+    var automaticOwner: Bool?
     var lastUpdatedAt: Date
 }
 
@@ -122,10 +126,17 @@ private func writeJournal(_ journal: Journal) throws {
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: journalURL.path)
 }
 
-private func setSleepDisabled(_ value: Int) throws {
+private func setSleepDisabled(_ value: Int, interactiveAuth: Bool) throws {
     guard value == 0 || value == 1 else { throw RecoveryError.invalidJournal }
-    // A valid sudo ticket is required; -n fails instead of hanging in a GUI/agent context.
-    _ = try runCommand("/usr/bin/sudo", ["-n", "/usr/bin/pmset", "-a", "disablesleep", String(value)], timeout: 30)
+    // Automatic requests never display a password prompt. Manual GUI actions may use
+    // the system administrator dialog when no cached sudo authorization is available.
+    do {
+        _ = try runCommand("/usr/bin/sudo", ["-n", "/usr/bin/pmset", "-a", "disablesleep", String(value)], timeout: 30)
+    } catch {
+        guard interactiveAuth else { throw error }
+        let script = "do shell script \"/usr/bin/pmset -a disablesleep \(value)\" with administrator privileges"
+        _ = try runCommand("/usr/bin/osascript", ["-e", script], timeout: 120)
+    }
     let actual = try currentSleepDisabled()
     guard actual == value else {
         throw RecoveryError.verificationFailed(expected: value, actual: actual)
@@ -137,9 +148,12 @@ private func snapshot() throws {
         throw RecoveryError.journalAlreadyExists
     }
     let original = try currentSleepDisabled()
+    guard RecoveryBaseline.acceptsCapture(original) else {
+        throw RecoveryError.fixedBaselineRequired(actual: original)
+    }
     let now = Date()
     try writeJournal(Journal(schemaVersion: 1, createdAt: now, originalSleepDisabled: original,
-                             phase: .captured, changedByThisTool: false, lastUpdatedAt: now))
+                             phase: .captured, changedByThisTool: false, automaticOwner: false, lastUpdatedAt: now))
     print("Saved original SleepDisabled=\(original) to \(journalURL.path)")
     print("No system power setting was changed.")
 }
@@ -151,26 +165,69 @@ private func refresh() throws {
     }
     guard !old.changedByThisTool || old.phase == .restored else { throw RecoveryError.journalOwnedChange }
     let actual = try currentSleepDisabled()
+    guard RecoveryBaseline.acceptsCapture(actual) else {
+        throw RecoveryError.fixedBaselineRequired(actual: actual)
+    }
     let archive = journalURL.deletingLastPathComponent()
-        .appendingPathComponent("recovery-\(Int(Date().timeIntervalSince1970)).json")
-    try FileManager.default.moveItem(at: journalURL, to: archive)
+        .appendingPathComponent("recovery-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString).json")
+    // Preserve the live journal until the atomic replacement succeeds. If copying or
+    // writing fails, the previous recovery instructions remain at journalURL.
+    try FileManager.default.copyItem(at: journalURL, to: archive)
     let now = Date()
     try writeJournal(Journal(schemaVersion: 1, createdAt: now, originalSleepDisabled: actual,
-                             phase: .captured, changedByThisTool: false, lastUpdatedAt: now))
+                             phase: .captured, changedByThisTool: false, automaticOwner: false, lastUpdatedAt: now))
     print("Archived external baseline \(old.originalSleepDisabled) to \(archive.path)")
     print("Saved current SleepDisabled=\(actual). No system setting was changed.")
 }
 
-private func enable() throws {
+private func setBaselineZero(interactiveAuth: Bool = false) throws {
+    guard isOnACPower() else { throw RecoveryError.acPowerRequired }
+    if let old = try readJournal(), old.changedByThisTool && old.phase != .restored {
+        throw RecoveryError.journalOwnedChange
+    }
+
+    let actual = try currentSleepDisabled()
+    if actual != RecoveryBaseline.sleepDisabled {
+        try setSleepDisabled(RecoveryBaseline.sleepDisabled, interactiveAuth: interactiveAuth)
+    }
+    let verified = try currentSleepDisabled()
+    guard verified == RecoveryBaseline.sleepDisabled else {
+        throw RecoveryError.verificationFailed(expected: RecoveryBaseline.sleepDisabled, actual: verified)
+    }
+
+    if try readJournal() != nil {
+        let archive = journalURL.deletingLastPathComponent()
+            .appendingPathComponent("recovery-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString).json")
+        try FileManager.default.copyItem(at: journalURL, to: archive)
+        print("Archived previous recovery journal to \(archive.path)")
+    }
+    let now = Date()
+    try writeJournal(Journal(schemaVersion: 1, createdAt: now, originalSleepDisabled: RecoveryBaseline.sleepDisabled,
+                             phase: .captured, changedByThisTool: false, automaticOwner: false, lastUpdatedAt: now))
+    print("SleepDisabled=0 verified and saved as the fixed recovery baseline.")
+}
+
+private func enable(automatic: Bool = false, interactiveAuth: Bool = false) throws {
     guard isOnACPower() else { throw RecoveryError.acPowerRequired }
     guard var journal = try readJournal() else { throw RecoveryError.noJournal }
-    guard journal.phase == .captured else { throw RecoveryError.invalidJournal }
+    guard journal.phase == .captured || journal.phase == .restored else { throw RecoveryError.invalidJournal }
+    guard journal.originalSleepDisabled == RecoveryBaseline.sleepDisabled else {
+        throw RecoveryError.fixedBaselineRequired(actual: journal.originalSleepDisabled)
+    }
     let actual = try currentSleepDisabled()
     guard actual == journal.originalSleepDisabled else {
         throw RecoveryError.stateChanged(expected: journal.originalSleepDisabled, actual: actual)
     }
+    if journal.phase == .restored {
+        journal.phase = .captured
+        journal.changedByThisTool = false
+        journal.automaticOwner = false
+        journal.lastUpdatedAt = Date()
+        try writeJournal(journal)
+    }
     if actual == 1 {
         journal.phase = .enabled
+        journal.automaticOwner = false
         journal.lastUpdatedAt = Date()
         try writeJournal(journal)
         print("SleepDisabled was already 1 before this experiment. No system setting changed; ownership remains external.")
@@ -178,27 +235,51 @@ private func enable() throws {
     }
     journal.phase = .enableIntent
     journal.changedByThisTool = true
+    journal.automaticOwner = automatic
     journal.lastUpdatedAt = Date()
     try writeJournal(journal) // Durable intent before the privileged operation.
-    try setSleepDisabled(1)
+    do {
+        try setSleepDisabled(1, interactiveAuth: interactiveAuth)
+    } catch {
+        // If the privileged command failed before changing the setting, return the journal
+        // to a reusable captured state. If it changed the value, keep enableIntent so the
+        // normal restore path can safely recover it.
+        if (try? currentSleepDisabled()) == journal.originalSleepDisabled {
+            journal.phase = .captured
+            journal.changedByThisTool = false
+            journal.automaticOwner = false
+            journal.lastUpdatedAt = Date()
+            try? writeJournal(journal)
+        }
+        throw error
+    }
     journal.phase = .enabled
     journal.lastUpdatedAt = Date()
     try writeJournal(journal)
     print("SleepDisabled=1 verified. Original value \(journal.originalSleepDisabled) is in the recovery journal.")
 }
 
-private func restore() throws {
+private func restore(interactiveAuth: Bool = false) throws {
     guard var journal = try readJournal() else { throw RecoveryError.noJournal }
-    if journal.phase == .restored {
-        print("Already restored. Current SleepDisabled=\(try currentSleepDisabled()).")
+    let actual = try currentSleepDisabled()
+    if journal.phase == .restored && actual == journal.originalSleepDisabled {
+        print("Already restored and verified. Current SleepDisabled=\(actual), fixed baseline=\(journal.originalSleepDisabled).")
         return
     }
-    let actual = try currentSleepDisabled()
+    if journal.phase == .restored && actual != journal.originalSleepDisabled {
+        guard journal.originalSleepDisabled == RecoveryBaseline.sleepDisabled, actual == 1 else {
+            throw RecoveryError.stateChanged(expected: journal.originalSleepDisabled, actual: actual)
+        }
+        // A restored journal can outlive a later runtime value of 1. Reassert the
+        // fixed zero baseline instead of falsely reporting that the system is restored.
+        journal.changedByThisTool = true
+    }
     if !journal.changedByThisTool {
         guard actual == journal.originalSleepDisabled else {
             throw RecoveryError.stateChanged(expected: journal.originalSleepDisabled, actual: actual)
         }
         journal.phase = .restored
+        journal.automaticOwner = false
         journal.lastUpdatedAt = Date()
         try writeJournal(journal)
         print("No setting was changed by this tool. Original SleepDisabled=\(actual) remains in place.")
@@ -211,13 +292,15 @@ private func restore() throws {
     journal.lastUpdatedAt = Date()
     try writeJournal(journal)
     if actual != journal.originalSleepDisabled {
-        try setSleepDisabled(journal.originalSleepDisabled)
+        try setSleepDisabled(journal.originalSleepDisabled, interactiveAuth: interactiveAuth)
     }
     let verified = try currentSleepDisabled()
     guard verified == journal.originalSleepDisabled else {
         throw RecoveryError.verificationFailed(expected: journal.originalSleepDisabled, actual: verified)
     }
     journal.phase = .restored
+    journal.changedByThisTool = false
+    journal.automaticOwner = false
     journal.lastUpdatedAt = Date()
     try writeJournal(journal)
     print("Restored and verified SleepDisabled=\(verified).")
@@ -231,7 +314,7 @@ private func status() throws {
         return
     }
     print("Recovery journal: \(journalURL.path)")
-    print("Original SleepDisabled=\(journal.originalSleepDisabled); phase=\(journal.phase.rawValue); changedByThisTool=\(journal.changedByThisTool)")
+    print("Original SleepDisabled=\(journal.originalSleepDisabled); phase=\(journal.phase.rawValue); changedByThisTool=\(journal.changedByThisTool); automaticOwner=\(journal.automaticOwner == true)")
     if journal.phase != .restored && journal.changedByThisTool {
         print("RECOVERY MAY BE REQUIRED. Run restore with a valid sudo ticket.")
     }
@@ -243,8 +326,13 @@ do {
     case ["status"]: try status()
     case ["snapshot"]: try snapshot()
     case ["refresh"]: try refresh()
+    case ["set-baseline-zero", "--confirmed-system-change"]: try setBaselineZero()
+    case ["set-baseline-zero", "--confirmed-system-change", "--interactive-auth"]: try setBaselineZero(interactiveAuth: true)
     case ["enable", "--confirmed-system-change"]: try enable()
+    case ["enable", "--confirmed-system-change", "--automatic"]: try enable(automatic: true)
+    case ["enable", "--confirmed-system-change", "--interactive-auth"]: try enable(interactiveAuth: true)
     case ["restore", "--confirmed-system-change"]: try restore()
+    case ["restore", "--confirmed-system-change", "--interactive-auth"]: try restore(interactiveAuth: true)
     default: throw RecoveryError.usage
     }
 } catch {

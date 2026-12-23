@@ -6,7 +6,7 @@ MacBook Air M3 (Mac15,12)，macOS 27.0 build 26A428，Apple Silicon arm64。检�
 
 ## 当前结论
 
-**合盖继续执行尚未验证，核心 Gate 未通过。** 本项目尚未修改系统电源设置。初始 `SleepDisabled` 是 `1`；约 22:22 外接电源断开后读到 `0`，原因未确定。不能把任何读回值当作合盖成功证据。
+**5 分钟合盖继续执行已验证，完整长期 Gate 仍未通过。** 当前仓库已包含可构建的菜单栏 App，但本项目尚未修改系统电源设置。初始 `SleepDisabled` 是 `1`；约 22:22 外接电源断开后读到 `0`，原因未确定。不能把任何读回值当作合盖成功证据。
 
 ## 已执行测试
 
@@ -22,7 +22,7 @@ MacBook Air M3 (Mac15,12)，macOS 27.0 build 26A428，Apple Silicon arm64。检�
 | 合盖 5 分钟 Test A（首次） | INCONCLUSIVE | 6 分钟记录窗口（2026-09-24 23:05:19–23:11:20 CST），PID 37750，181 条 heartbeat；全程记录 AC，最大间隔 3 秒，连续时钟与绝对时钟差 0 秒。该版本没有上盖传感器采样，无法证明当时物理合盖 |
 | 合盖 5 分钟 Test A（重测） | PASS | 2026-09-24 23:24:54–23:31:57 CST，PID 42382，421 秒、211 条 heartbeat；211/211 记录均为 AC 且 `AppleClamshellState=closed`，最大间隔 3 秒，continuous-minus-absolute 最大差 0 秒。`pmset` 日志覆盖至 23:32:26，窗口内 Sleep、DarkWake、Wake 均为 0。测试前后均为 AC、`SleepDisabled=1`，只检测到内建显示器。原始日志在 `/tmp`，未提交 |
 | 上盖状态采样冒烟测试 | PASS（传感器链路） | 2026-09-24 23:18:11–23:18:14 CST，AC；4/4 条 heartbeat 读取到 IOPM `AppleClamshellState=closed`，最大间隔 1 秒，未见连续性异常。这仅证明采样链路和当时的上盖状态，不证明 5 分钟持续执行 |
-| SwiftPM 自动化测试入口 | NOT CONFIGURED | `swift test` 成功构建后报告 `no tests found`；当前 `Tests/` 只有说明文件，没有测试 target |
+| 项目自动化自测入口 | PASS | `swift run project-self-test` 通过 13/13 项，覆盖关键文件、安全确认参数、sudo 非交互模式和 journal 权限；真实物理合盖仍按本文件单独验收 |
 | 合盖 30 分钟 | NOT RUN | Test A 未通过前不得执行 |
 | 合盖 2 小时 | NOT RUN | Test B 未通过前不得执行 |
 | 本地 Codex 合盖任务 | NOT RUN | heartbeat 三阶段尚未通过 |
@@ -43,7 +43,7 @@ Apple 明确说明 `PreventUserIdleSystemSleep` 不能阻止合盖等强制睡�
 
 2026-09-24 23:00 CST 用户确认接入电源后复查：AC Power，电量 88% 充电中，`SleepDisabled 1`，仍只有内建 M3 显示器。恢复日志已归档先前电池基线并保存此时 AC 基线 `1`；项目未写入系统电源设置。合盖 Test A 尚未开始，等待用户确认物理测试开始。
 
-2026-09-24 23:05–23:11 CST 执行 Test A 记录窗口。heartbeat 和 `pmset` 日志没有显示机器睡眠，但工具无法判断这段时间是否真的合盖；需结合用户的物理操作确认后，才能判定 Test A。临时原始日志不纳入 Git。
+2026-09-24 23:05–23:11 CST 执行首次 Test A 记录窗口。heartbeat 和 `pmset` 日志没有显示机器睡眠，但当时版本缺少上盖传感器采样，因此该轮只记为 INCONCLUSIVE；临时原始日志不纳入 Git。
 
 2026-09-24 23:18 CST，电源仍为 AC，`SleepDisabled 1`，IOPM 当前报告上盖闭合。3 秒采样冒烟测试的 4 条记录均显示闭合，但不足以证明 5 分钟测试。
 
